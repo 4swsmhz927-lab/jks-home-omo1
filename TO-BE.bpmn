@@ -1,0 +1,847 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_JK_TO_BE" targetNamespace="https://jks-home.example/omo1/t4" exporter="OMO1 Jan Koula">
+  <bpmn:message id="Msg_Request" name="Servisní případ s diagnostikou"/>
+  <bpmn:message id="Msg_Reply" name="Vyjádření a další postup"/>
+  <bpmn:message id="Msg_Reminder" name="Připomínka po 8 h"/>
+  <bpmn:message id="Msg_Escalation" name="Eskalace na zástupce po 24 h"/>
+  <bpmn:collaboration id="Collab_Main">
+    <bpmn:participant id="Pool_Main" name="1 Přidání zařízení a potvrzení výsledku" processRef="Main"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Main" name="1 Přidání zařízení a potvrzení výsledku" isExecutable="false">
+    <bpmn:startEvent id="Start" name="Požadavek přijat"/>
+    <bpmn:serviceTask id="Init" name="Založit případ a čítač testů">
+      <bpmn:documentation>Přijetí autorizovaného požadavku zakládá jednu instanci. caseId je unikátní, testCount=0, cancelConfirmed=false. Technické chyby zápisu nezakládají úspěšný konec; zápis je idempotentní a případ zůstává otevřený do obnovy služby.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:callActivity id="Pair" name="Ověřit a spárovat zařízení" calledElement="Pairing">
+      <bpmn:documentation>Volá proces Pairing. Vstupy: caseId a identifikace zařízení. Výstup pairResult ∈ {ok,incompatible,failed}, diagnostika, attemptCount, recoveryCount. Mapování je návrhové, nikoli implementační rozšíření konkrétního enginu.</bpmn:documentation>
+    </bpmn:callActivity>
+    <bpmn:exclusiveGateway id="PairResult" name="Výsledek připojení" default="F_PairResult_ConfirmFail"/>
+    <bpmn:userTask id="Config" name="Nastavit místnost a parametry"/>
+    <bpmn:serviceTask id="Save" name="Uložit konfiguraci"/>
+    <bpmn:serviceTask id="Test" name="Otestovat funkci a zvýšit čítač"/>
+    <bpmn:exclusiveGateway id="TestOK" name="Test úspěšný?" default="F_TestOK_Fix"/>
+    <bpmn:userTask id="Accept" name="Potvrdit funkčnost a převzetí"/>
+    <bpmn:serviceTask id="Success" name="Uložit výsledek Zprovozněno"/>
+    <bpmn:endEvent id="EndSuccess" name="Úspěch zaznamenán"/>
+    <bpmn:exclusiveGateway id="Fix" name="Opravit lokálně?" default="F_Fix_Support"/>
+    <bpmn:callActivity id="Support" name="Předat případ řízenému servisu" calledElement="Service">
+      <bpmn:documentation>Volá Service s caseId, důvodem a diagnostikou párování nebo testu. Výstup serviceResult ∈ {advice,timeout}. Konzultace neznamená instalaci. Oprava, výměna a nový instalační požadavek jsou mimo tuto instanci.</bpmn:documentation>
+    </bpmn:callActivity>
+    <bpmn:userTask id="ConfirmFail" name="Potvrdit neúspěch a další postup"/>
+    <bpmn:serviceTask id="CloseFail" name="Odstranit neúplný záznam a uložit Neúspěšné">
+      <bpmn:documentation>Před uložením výsledku musí být případný částečný záznam zařízení odstraněn nebo izolován od běžného provozu. Důvod se zachová: nekompatibilita, konzultace nebo servis bez odpovědi.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndFail" name="Neúspěch zaznamenán"/>
+    <bpmn:sequenceFlow id="F_Start_Init" sourceRef="Start" targetRef="Init"/>
+    <bpmn:sequenceFlow id="F_Init_Pair" sourceRef="Init" targetRef="Pair"/>
+    <bpmn:sequenceFlow id="F_Pair_PairResult" sourceRef="Pair" targetRef="PairResult"/>
+    <bpmn:sequenceFlow id="F_PairResult_Config" sourceRef="PairResult" targetRef="Config" name="Spárováno">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">pairResult = 'ok'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Config_Save" sourceRef="Config" targetRef="Save"/>
+    <bpmn:sequenceFlow id="F_Save_Test" sourceRef="Save" targetRef="Test"/>
+    <bpmn:sequenceFlow id="F_Test_TestOK" sourceRef="Test" targetRef="TestOK"/>
+    <bpmn:sequenceFlow id="F_TestOK_Accept" sourceRef="TestOK" targetRef="Accept" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">testOK = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Accept_Success" sourceRef="Accept" targetRef="Success"/>
+    <bpmn:sequenceFlow id="F_Success_EndSuccess" sourceRef="Success" targetRef="EndSuccess"/>
+    <bpmn:sequenceFlow id="F_TestOK_Fix" sourceRef="TestOK" targetRef="Fix" name="Ne"/>
+    <bpmn:sequenceFlow id="F_Fix_Config" sourceRef="Fix" targetRef="Config" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">testCount &lt; 2 and localFix = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Fix_Support" sourceRef="Fix" targetRef="Support" name="Ne"/>
+    <bpmn:sequenceFlow id="F_PairResult_Support" sourceRef="PairResult" targetRef="Support" name="Neúspěch">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">pairResult = 'failed'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_PairResult_ConfirmFail" sourceRef="PairResult" targetRef="ConfirmFail" name="Nekompatibilní"/>
+    <bpmn:sequenceFlow id="F_Support_ConfirmFail" sourceRef="Support" targetRef="ConfirmFail"/>
+    <bpmn:sequenceFlow id="F_ConfirmFail_CloseFail" sourceRef="ConfirmFail" targetRef="CloseFail"/>
+    <bpmn:sequenceFlow id="F_CloseFail_EndFail" sourceRef="CloseFail" targetRef="EndFail"/>
+    <bpmn:subProcess id="CancelScope" name="Potvrzené zrušení v kterékoli otevřené fázi" triggeredByEvent="true">
+      <bpmn:startEvent id="CancelStart" name="Vlastník potvrdil zrušení" isInterrupting="true">
+        <bpmn:conditionalEventDefinition>
+          <bpmn:condition xsi:type="bpmn:tFormalExpression">cancelConfirmed = true</bpmn:condition>
+        </bpmn:conditionalEventDefinition>
+      </bpmn:startEvent>
+      <bpmn:serviceTask id="CancelCleanup" name="Zrušit čekání a odstranit neúplné záznamy">
+        <bpmn:documentation>Přeruší i aktivní volaný proces. Systém zneplatní korelaci otevřeného čekání, označí servisní tiket jako zrušený a informuje servis, pokud byl kontaktován. Pozdní odpověď se archivuje a nesmí obnovit uzavřený případ.</bpmn:documentation>
+      </bpmn:serviceTask>
+      <bpmn:serviceTask id="CancelRecord" name="Uložit výsledek Zrušeno"/>
+      <bpmn:endEvent id="CancelEnd" name="Zrušení zaznamenáno"/>
+      <bpmn:sequenceFlow id="F_CancelStart_CancelCleanup" sourceRef="CancelStart" targetRef="CancelCleanup"/>
+      <bpmn:sequenceFlow id="F_CancelCleanup_CancelRecord" sourceRef="CancelCleanup" targetRef="CancelRecord"/>
+      <bpmn:sequenceFlow id="F_CancelRecord_CancelEnd" sourceRef="CancelRecord" targetRef="CancelEnd"/>
+    </bpmn:subProcess>
+    <bpmn:textAnnotation id="Main_Note">
+      <bpmn:text>JK's home | Jan Koula | TO-BE
+1 Přidání zařízení a potvrzení výsledku
+Uživatelská úloha = vlastník; automatická úloha = systém.</bpmn:text>
+    </bpmn:textAnnotation>
+  </bpmn:process>
+  <bpmn:collaboration id="Collab_Pairing">
+    <bpmn:participant id="Pool_Pairing" name="2 Řízené připojení a zotavení" processRef="Pairing"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Pairing" name="2 Řízené připojení a zotavení" isExecutable="false">
+    <bpmn:startEvent id="PStart" name="Volání připojení"/>
+    <bpmn:serviceTask id="PInit" name="Načíst identifikaci a vynulovat čítače">
+      <bpmn:documentation>attemptCount=0, recoveryCount=0. Automatické načtení identifikace, ruční doplnění jen při neúspěchu čtení. pairResult je přednastaven failed; úspěšný konec POk nastavuje ok.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Identity" name="Potvrdit nebo doplnit identifikaci"/>
+    <bpmn:serviceTask id="Compat" name="Ověřit kompatibilitu"/>
+    <bpmn:exclusiveGateway id="Compatible" name="Kompatibilní?" default="F_Compatible_Incompat"/>
+    <bpmn:exclusiveGateway id="MergePrep" name=""/>
+    <bpmn:parallelGateway id="Fork" name=""/>
+    <bpmn:serviceTask id="Net" name="Ověřit síť a bránu">
+      <bpmn:documentation>Vrací networkReady a kód chyby. Kontrola má limit 30 s. Nevyžaduje fyzickou manipulaci vlastníka, proto může probíhat paralelně s Prepare.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Prepare" name="Připravit napájení a párovací režim">
+      <bpmn:documentation>Potvrzení napájení a párovacího režimu. ready = networkReady and deviceReady. Neúspěšné potvrzení pokračuje do triáže.</bpmn:documentation>
+    </bpmn:userTask>
+    <bpmn:parallelGateway id="Join" name=""/>
+    <bpmn:exclusiveGateway id="Ready" name="Připraveno?" default="F_Ready_Triage"/>
+    <bpmn:serviceTask id="Attempt" name="Spárovat a uložit výsledek pokusu">
+      <bpmn:documentation>Každé spuštění zvýší attemptCount. Časový limit jednoho párování je 120 s, poté paired=false a kód TIMEOUT. Výsledek a délka se ukládají pod caseId; transportní chyba se vrací jako diagnostický výsledek.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Paired" name="Spárováno?" default="F_Paired_Triage"/>
+    <bpmn:endEvent id="POk" name="Vráceno ok">
+      <bpmn:documentation>pairResult=ok. Maximálně 2 nápravy, tedy nejvýše 3 párovací pokusy; i neúspěšná předkontrola spotřebuje nápravu, je-li opakována.</bpmn:documentation>
+    </bpmn:endEvent>
+    <bpmn:businessRuleTask id="Triage" name="Určit nápravu podle chyby a limitu">
+      <bpmn:documentation>Úplná rozhodovací tabulka v průvodní zprávě: neznámá nebo neodstranitelná chyba -&gt; servis; recoveryCount&gt;=2 -&gt; servis; jinak známá chyba -&gt; cílená náprava. Síť/oprávnění, párovací režim a timeout mají různé návody. Restart jen pro dočasnou ztrátu odezvy.</bpmn:documentation>
+    </bpmn:businessRuleTask>
+    <bpmn:exclusiveGateway id="Recover" name="Náprava povolena?" default="F_Recover_PFailed"/>
+    <bpmn:userTask id="Action" name="Provést cílenou nápravu"/>
+    <bpmn:serviceTask id="Increment" name="Zvýšit čítač náprav"/>
+    <bpmn:serviceTask id="PFailed" name="Nastavit výsledek failed"/>
+    <bpmn:endEvent id="PEndFailed" name="Vráceno failed"/>
+    <bpmn:serviceTask id="Incompat" name="Nastavit výsledek incompatible"/>
+    <bpmn:endEvent id="PEndIncompat" name="Vráceno incompatible"/>
+    <bpmn:sequenceFlow id="F_PStart_PInit" sourceRef="PStart" targetRef="PInit"/>
+    <bpmn:sequenceFlow id="F_PInit_Identity" sourceRef="PInit" targetRef="Identity"/>
+    <bpmn:sequenceFlow id="F_Identity_Compat" sourceRef="Identity" targetRef="Compat"/>
+    <bpmn:sequenceFlow id="F_Compat_Compatible" sourceRef="Compat" targetRef="Compatible"/>
+    <bpmn:sequenceFlow id="F_Compatible_MergePrep" sourceRef="Compatible" targetRef="MergePrep" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">compatible = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_MergePrep_Fork" sourceRef="MergePrep" targetRef="Fork"/>
+    <bpmn:sequenceFlow id="F_Compatible_Incompat" sourceRef="Compatible" targetRef="Incompat" name="Ne"/>
+    <bpmn:sequenceFlow id="F_Incompat_PEndIncompat" sourceRef="Incompat" targetRef="PEndIncompat"/>
+    <bpmn:sequenceFlow id="F_Fork_Net" sourceRef="Fork" targetRef="Net"/>
+    <bpmn:sequenceFlow id="F_Fork_Prepare" sourceRef="Fork" targetRef="Prepare"/>
+    <bpmn:sequenceFlow id="F_Net_Join" sourceRef="Net" targetRef="Join"/>
+    <bpmn:sequenceFlow id="F_Prepare_Join" sourceRef="Prepare" targetRef="Join"/>
+    <bpmn:sequenceFlow id="F_Join_Ready" sourceRef="Join" targetRef="Ready"/>
+    <bpmn:sequenceFlow id="F_Ready_Attempt" sourceRef="Ready" targetRef="Attempt" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">ready = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Ready_Triage" sourceRef="Ready" targetRef="Triage" name="Ne"/>
+    <bpmn:sequenceFlow id="F_Attempt_Paired" sourceRef="Attempt" targetRef="Paired"/>
+    <bpmn:sequenceFlow id="F_Paired_POk" sourceRef="Paired" targetRef="POk" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">paired = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Paired_Triage" sourceRef="Paired" targetRef="Triage" name="Ne"/>
+    <bpmn:sequenceFlow id="F_Triage_Recover" sourceRef="Triage" targetRef="Recover"/>
+    <bpmn:sequenceFlow id="F_Recover_Action" sourceRef="Recover" targetRef="Action" name="Ano">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">remedyKnown = true and recoveryCount &lt; 2</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_Action_Increment" sourceRef="Action" targetRef="Increment"/>
+    <bpmn:sequenceFlow id="F_Increment_MergePrep" sourceRef="Increment" targetRef="MergePrep"/>
+    <bpmn:sequenceFlow id="F_Recover_PFailed" sourceRef="Recover" targetRef="PFailed" name="Ne"/>
+    <bpmn:sequenceFlow id="F_PFailed_PEndFailed" sourceRef="PFailed" targetRef="PEndFailed"/>
+    <bpmn:textAnnotation id="Pairing_Note">
+      <bpmn:text>JK's home | Jan Koula | TO-BE
+2 Řízené připojení a zotavení
+Uživatelská úloha = vlastník; automatická úloha = systém.</bpmn:text>
+    </bpmn:textAnnotation>
+  </bpmn:process>
+  <bpmn:collaboration id="Collab_Service">
+    <bpmn:participant id="Pool_Service" name="3 Servis s lhůtami a zastupitelností" processRef="Service"/>
+    <bpmn:participant id="Pool_External" name="Servis a zastupující technik"/>
+    <bpmn:messageFlow id="MRequest" name="Tiket a diagnostika" sourceRef="Send" targetRef="Pool_External"/>
+    <bpmn:messageFlow id="MReply" name="Použitelné vyjádření" sourceRef="Pool_External" targetRef="Wait"/>
+    <bpmn:messageFlow id="MReminder" name="Připomínka" sourceRef="Remind" targetRef="Pool_External"/>
+    <bpmn:messageFlow id="MEscalation" name="Eskalace zástupci" sourceRef="Escalate" targetRef="Pool_External"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Service" name="3 Servis s lhůtami a zastupitelností" isExecutable="false">
+    <bpmn:startEvent id="SStart" name="Volání servisu"/>
+    <bpmn:serviceTask id="Prefill" name="Sestavit tiket z dat případu">
+      <bpmn:documentation>caseId, identifikace zařízení, poslední chyba, čítače pokusů a náprav, diagnostický log a výsledek testu. Bez hesel a párovacích tajemství. Uživatel neduplikuje známé údaje.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Review" name="Ověřit údaje a doplnit kontext"/>
+    <bpmn:sendTask id="Send" name="Odeslat tiket a přiřadit řešitele" messageRef="Msg_Request">
+      <bpmn:documentation>Jedno odeslání pod caseId; atomicky založí tiketu řešitele a počátek čekání. Technický rozdíl času odeslání a aktivace Wait musí být zanedbatelný a monitorovaný. Časovače běží od aktivace Wait, v kalendářních hodinách.</bpmn:documentation>
+    </bpmn:sendTask>
+    <bpmn:receiveTask id="Wait" name="Přijmout použitelné vyjádření" messageRef="Msg_Reply">
+      <bpmn:documentation>Přijímá jen odpověď korelovanou caseId a splňující datový kontrakt: důvod, doporučený další krok, identita technika. Potvrzení přijetí tiketu není vyjádření. Neúplná či pozdní zpráva se nevyhodnotí jako úspěšná instalace. Neúplná odpověď nemění počátek lhůty.</bpmn:documentation>
+    </bpmn:receiveTask>
+    <bpmn:serviceTask id="Advice" name="Uložit doporučení a výsledek advice"/>
+    <bpmn:endEvent id="SEnd" name="Doporučení vráceno"/>
+    <bpmn:sendTask id="Remind" name="Připomenout odpověď řešiteli" messageRef="Msg_Reminder"/>
+    <bpmn:endEvent id="RDone" name="Připomínka odeslána"/>
+    <bpmn:sendTask id="Escalate" name="Předat tiket zástupci a informovat vlastníka" messageRef="Msg_Escalation">
+      <bpmn:documentation>Nepřerušující 24h časovač. Původní příjem zprávy zůstává aktivní, předá se vlastnictví tiketu zástupci, bez nového duplicitního tiketu. Servisní dohoda musí zajistit jeho dostupnost.</bpmn:documentation>
+    </bpmn:sendTask>
+    <bpmn:endEvent id="EDone" name="Eskalace zaznamenána"/>
+    <bpmn:serviceTask id="Timeout" name="Uložit důvod bez odpovědi a výsledek timeout">
+      <bpmn:documentation>Přerušující 48h časovač ruší příjem. serviceResult=timeout, případ se vrací vlastníkovi k potvrzení neúspěchu v hlavním procesu. Pozdní odpověď se pouze archivuje. Konec pomocné připomínkové větve sám neukončuje aktivní čekání.</bpmn:documentation>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="TDone" name="Timeout vrácen"/>
+    <bpmn:sequenceFlow id="F_SStart_Prefill" sourceRef="SStart" targetRef="Prefill"/>
+    <bpmn:sequenceFlow id="F_Prefill_Review" sourceRef="Prefill" targetRef="Review"/>
+    <bpmn:sequenceFlow id="F_Review_Send" sourceRef="Review" targetRef="Send"/>
+    <bpmn:sequenceFlow id="F_Send_Wait" sourceRef="Send" targetRef="Wait"/>
+    <bpmn:sequenceFlow id="F_Wait_Advice" sourceRef="Wait" targetRef="Advice"/>
+    <bpmn:sequenceFlow id="F_Advice_SEnd" sourceRef="Advice" targetRef="SEnd"/>
+    <bpmn:boundaryEvent id="T8" name="8 h" attachedToRef="Wait" cancelActivity="false">
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT8H</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="F_T8_Remind" sourceRef="T8" targetRef="Remind"/>
+    <bpmn:boundaryEvent id="T24" name="24 h" attachedToRef="Wait" cancelActivity="false">
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT24H</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="F_T24_Escalate" sourceRef="T24" targetRef="Escalate"/>
+    <bpmn:boundaryEvent id="T48" name="48 h" attachedToRef="Wait" cancelActivity="true">
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT48H</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="F_T48_Timeout" sourceRef="T48" targetRef="Timeout"/>
+    <bpmn:sequenceFlow id="F_Remind_RDone" sourceRef="Remind" targetRef="RDone"/>
+    <bpmn:sequenceFlow id="F_Escalate_EDone" sourceRef="Escalate" targetRef="EDone"/>
+    <bpmn:sequenceFlow id="F_Timeout_TDone" sourceRef="Timeout" targetRef="TDone"/>
+    <bpmn:textAnnotation id="Service_Note">
+      <bpmn:text>JK's home | Jan Koula | TO-BE
+3 Servis s lhůtami a zastupitelností
+Uživatelská úloha = vlastník; automatická úloha = systém.</bpmn:text>
+    </bpmn:textAnnotation>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_Main" name="1 Přidání zařízení a potvrzení výsledku">
+    <bpmndi:BPMNPlane id="Plane_Main" bpmnElement="Collab_Main">
+      <bpmndi:BPMNShape id="Pool_Main_di" bpmnElement="Pool_Main" isHorizontal="true">
+        <dc:Bounds x="20" y="20" width="2160" height="1160"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Main_Note_di" bpmnElement="Main_Note">
+        <dc:Bounds x="70" y="1065" width="700" height="65"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start">
+        <dc:Bounds x="90" y="180" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="38.0" y="224" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Init_di" bpmnElement="Init">
+        <dc:Bounds x="170" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pair_di" bpmnElement="Pair">
+        <dc:Bounds x="390" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PairResult_di" bpmnElement="PairResult" isMarkerVisible="true">
+        <dc:Bounds x="610" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="665" y="235" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Config_di" bpmnElement="Config">
+        <dc:Bounds x="770" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Save_di" bpmnElement="Save">
+        <dc:Bounds x="990" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Test_di" bpmnElement="Test">
+        <dc:Bounds x="1210" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TestOK_di" bpmnElement="TestOK" isMarkerVisible="true">
+        <dc:Bounds x="1430" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1385.0" y="115" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Accept_di" bpmnElement="Accept">
+        <dc:Bounds x="1580" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Success_di" bpmnElement="Success">
+        <dc:Bounds x="1800" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndSuccess_di" bpmnElement="EndSuccess">
+        <dc:Bounds x="2040" y="177" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1988.0" y="221" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Fix_di" bpmnElement="Fix" isMarkerVisible="true">
+        <dc:Bounds x="1210" y="390" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1050" y="390" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Support_di" bpmnElement="Support">
+        <dc:Bounds x="990" y="590" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ConfirmFail_di" bpmnElement="ConfirmFail">
+        <dc:Bounds x="1350" y="590" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CloseFail_di" bpmnElement="CloseFail">
+        <dc:Bounds x="1580" y="590" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndFail_di" bpmnElement="EndFail">
+        <dc:Bounds x="1810" y="612" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1758.0" y="656" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CancelScope_di" bpmnElement="CancelScope" isExpanded="true">
+        <dc:Bounds x="300" y="850" width="1410" height="190"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CancelStart_di" bpmnElement="CancelStart">
+        <dc:Bounds x="370" y="905" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="318.0" y="949" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CancelCleanup_di" bpmnElement="CancelCleanup">
+        <dc:Bounds x="590" y="885" width="240" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CancelRecord_di" bpmnElement="CancelRecord">
+        <dc:Bounds x="990" y="885" width="210" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CancelEnd_di" bpmnElement="CancelEnd">
+        <dc:Bounds x="1430" y="907" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1378.0" y="951" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F_Start_Init_di" bpmnElement="F_Start_Init">
+        <di:waypoint x="126" y="198.0"/>
+        <di:waypoint x="148.0" y="198.0"/>
+        <di:waypoint x="148.0" y="195.0"/>
+        <di:waypoint x="170" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Init_Pair_di" bpmnElement="F_Init_Pair">
+        <di:waypoint x="320" y="195.0"/>
+        <di:waypoint x="390" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Pair_PairResult_di" bpmnElement="F_Pair_PairResult">
+        <di:waypoint x="540" y="195.0"/>
+        <di:waypoint x="610" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_PairResult_Config_di" bpmnElement="F_PairResult_Config">
+        <di:waypoint x="660" y="195.0"/>
+        <di:waypoint x="770" y="195.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="655.0" y="163.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Config_Save_di" bpmnElement="F_Config_Save">
+        <di:waypoint x="920" y="195.0"/>
+        <di:waypoint x="990" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Save_Test_di" bpmnElement="F_Save_Test">
+        <di:waypoint x="1140" y="195.0"/>
+        <di:waypoint x="1210" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Test_TestOK_di" bpmnElement="F_Test_TestOK">
+        <di:waypoint x="1360" y="195.0"/>
+        <di:waypoint x="1430" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_TestOK_Accept_di" bpmnElement="F_TestOK_Accept">
+        <di:waypoint x="1480" y="195.0"/>
+        <di:waypoint x="1580" y="195.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1470.0" y="163.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Accept_Success_di" bpmnElement="F_Accept_Success">
+        <di:waypoint x="1730" y="195.0"/>
+        <di:waypoint x="1800" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Success_EndSuccess_di" bpmnElement="F_Success_EndSuccess">
+        <di:waypoint x="1950" y="195.0"/>
+        <di:waypoint x="2040" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_TestOK_Fix_di" bpmnElement="F_TestOK_Fix">
+        <di:waypoint x="1455.0" y="220"/>
+        <di:waypoint x="1455" y="415"/>
+        <di:waypoint x="1260" y="415.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1395.0" y="285.5" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Fix_Config_di" bpmnElement="F_Fix_Config">
+        <di:waypoint x="1235.0" y="390"/>
+        <di:waypoint x="1235" y="315"/>
+        <di:waypoint x="845" y="315"/>
+        <di:waypoint x="845.0" y="235"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1175.0" y="320.5" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Fix_Support_di" bpmnElement="F_Fix_Support">
+        <di:waypoint x="1235.0" y="440"/>
+        <di:waypoint x="1235" y="520"/>
+        <di:waypoint x="1065" y="520"/>
+        <di:waypoint x="1065.0" y="590"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1175.0" y="448.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_PairResult_Support_di" bpmnElement="F_PairResult_Support">
+        <di:waypoint x="635.0" y="220"/>
+        <di:waypoint x="635" y="630"/>
+        <di:waypoint x="990" y="630.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="575.0" y="393.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_PairResult_ConfirmFail_di" bpmnElement="F_PairResult_ConfirmFail">
+        <di:waypoint x="635.0" y="170"/>
+        <di:waypoint x="635" y="90"/>
+        <di:waypoint x="1520" y="90"/>
+        <di:waypoint x="1520" y="530"/>
+        <di:waypoint x="1425" y="530"/>
+        <di:waypoint x="1425.0" y="590"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="575.0" y="98.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Support_ConfirmFail_di" bpmnElement="F_Support_ConfirmFail">
+        <di:waypoint x="1140" y="630.0"/>
+        <di:waypoint x="1350" y="630.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_ConfirmFail_CloseFail_di" bpmnElement="F_ConfirmFail_CloseFail">
+        <di:waypoint x="1500" y="630.0"/>
+        <di:waypoint x="1580" y="630.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_CloseFail_EndFail_di" bpmnElement="F_CloseFail_EndFail">
+        <di:waypoint x="1730" y="630.0"/>
+        <di:waypoint x="1810" y="630.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_CancelStart_CancelCleanup_di" bpmnElement="F_CancelStart_CancelCleanup">
+        <di:waypoint x="406" y="923.0"/>
+        <di:waypoint x="498.0" y="923.0"/>
+        <di:waypoint x="498.0" y="925.0"/>
+        <di:waypoint x="590" y="925.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_CancelCleanup_CancelRecord_di" bpmnElement="F_CancelCleanup_CancelRecord">
+        <di:waypoint x="830" y="925.0"/>
+        <di:waypoint x="990" y="925.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_CancelRecord_CancelEnd_di" bpmnElement="F_CancelRecord_CancelEnd">
+        <di:waypoint x="1200" y="925.0"/>
+        <di:waypoint x="1430" y="925.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+  <bpmndi:BPMNDiagram id="Diagram_Pairing" name="2 Řízené připojení a zotavení">
+    <bpmndi:BPMNPlane id="Plane_Pairing" bpmnElement="Collab_Pairing">
+      <bpmndi:BPMNShape id="Pool_Pairing_di" bpmnElement="Pool_Pairing" isHorizontal="true">
+        <dc:Bounds x="20" y="20" width="2160" height="1160"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pairing_Note_di" bpmnElement="Pairing_Note">
+        <dc:Bounds x="70" y="1065" width="700" height="65"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PStart_di" bpmnElement="PStart">
+        <dc:Bounds x="90" y="180" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="38.0" y="224" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PInit_di" bpmnElement="PInit">
+        <dc:Bounds x="170" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Identity_di" bpmnElement="Identity">
+        <dc:Bounds x="390" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Compat_di" bpmnElement="Compat">
+        <dc:Bounds x="610" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Compatible_di" bpmnElement="Compatible" isMarkerVisible="true">
+        <dc:Bounds x="830" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="785.0" y="115" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="MergePrep_di" bpmnElement="MergePrep" isMarkerVisible="true">
+        <dc:Bounds x="930" y="170" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Fork_di" bpmnElement="Fork">
+        <dc:Bounds x="1030" y="170" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Net_di" bpmnElement="Net">
+        <dc:Bounds x="1110" y="70" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Prepare_di" bpmnElement="Prepare">
+        <dc:Bounds x="1110" y="270" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Join_di" bpmnElement="Join">
+        <dc:Bounds x="1340" y="170" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Ready_di" bpmnElement="Ready" isMarkerVisible="true">
+        <dc:Bounds x="1490" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1445.0" y="115" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Attempt_di" bpmnElement="Attempt">
+        <dc:Bounds x="1650" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Paired_di" bpmnElement="Paired" isMarkerVisible="true">
+        <dc:Bounds x="1860" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1815.0" y="115" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="POk_di" bpmnElement="POk">
+        <dc:Bounds x="2030" y="177" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1978.0" y="221" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Triage_di" bpmnElement="Triage">
+        <dc:Bounds x="1500" y="510" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Recover_di" bpmnElement="Recover" isMarkerVisible="true">
+        <dc:Bounds x="1300" y="525" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1255.0" y="470" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Action_di" bpmnElement="Action">
+        <dc:Bounds x="1050" y="510" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Increment_di" bpmnElement="Increment">
+        <dc:Bounds x="830" y="510" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PFailed_di" bpmnElement="PFailed">
+        <dc:Bounds x="1300" y="750" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PEndFailed_di" bpmnElement="PEndFailed">
+        <dc:Bounds x="1540" y="772" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1488.0" y="816" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Incompat_di" bpmnElement="Incompat">
+        <dc:Bounds x="390" y="750" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PEndIncompat_di" bpmnElement="PEndIncompat">
+        <dc:Bounds x="640" y="772" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="588.0" y="816" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F_PStart_PInit_di" bpmnElement="F_PStart_PInit">
+        <di:waypoint x="126" y="198.0"/>
+        <di:waypoint x="148.0" y="198.0"/>
+        <di:waypoint x="148.0" y="195.0"/>
+        <di:waypoint x="170" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_PInit_Identity_di" bpmnElement="F_PInit_Identity">
+        <di:waypoint x="320" y="195.0"/>
+        <di:waypoint x="390" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Identity_Compat_di" bpmnElement="F_Identity_Compat">
+        <di:waypoint x="540" y="195.0"/>
+        <di:waypoint x="610" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Compat_Compatible_di" bpmnElement="F_Compat_Compatible">
+        <di:waypoint x="760" y="195.0"/>
+        <di:waypoint x="830" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Compatible_MergePrep_di" bpmnElement="F_Compatible_MergePrep">
+        <di:waypoint x="880" y="195.0"/>
+        <di:waypoint x="930" y="195.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="845.0" y="163.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_MergePrep_Fork_di" bpmnElement="F_MergePrep_Fork">
+        <di:waypoint x="980" y="195.0"/>
+        <di:waypoint x="1030" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Compatible_Incompat_di" bpmnElement="F_Compatible_Incompat">
+        <di:waypoint x="855.0" y="220"/>
+        <di:waypoint x="855" y="370"/>
+        <di:waypoint x="735" y="370"/>
+        <di:waypoint x="735" y="670"/>
+        <di:waypoint x="465" y="670"/>
+        <di:waypoint x="465.0" y="750"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="795.0" y="263.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Incompat_PEndIncompat_di" bpmnElement="F_Incompat_PEndIncompat">
+        <di:waypoint x="540" y="790.0"/>
+        <di:waypoint x="640" y="790.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Fork_Net_di" bpmnElement="F_Fork_Net">
+        <di:waypoint x="1055.0" y="170"/>
+        <di:waypoint x="1055" y="110"/>
+        <di:waypoint x="1110" y="110.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Fork_Prepare_di" bpmnElement="F_Fork_Prepare">
+        <di:waypoint x="1055.0" y="220"/>
+        <di:waypoint x="1055" y="310"/>
+        <di:waypoint x="1110" y="310.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Net_Join_di" bpmnElement="F_Net_Join">
+        <di:waypoint x="1260" y="110.0"/>
+        <di:waypoint x="1365" y="110"/>
+        <di:waypoint x="1365.0" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Prepare_Join_di" bpmnElement="F_Prepare_Join">
+        <di:waypoint x="1260" y="310.0"/>
+        <di:waypoint x="1365" y="310"/>
+        <di:waypoint x="1365.0" y="220"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Join_Ready_di" bpmnElement="F_Join_Ready">
+        <di:waypoint x="1390" y="195.0"/>
+        <di:waypoint x="1490" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Ready_Attempt_di" bpmnElement="F_Ready_Attempt">
+        <di:waypoint x="1540" y="195.0"/>
+        <di:waypoint x="1650" y="195.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1535.0" y="163.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Ready_Triage_di" bpmnElement="F_Ready_Triage">
+        <di:waypoint x="1515.0" y="220"/>
+        <di:waypoint x="1515" y="440"/>
+        <di:waypoint x="1575" y="440"/>
+        <di:waypoint x="1575.0" y="510"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1455.0" y="298.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Attempt_Paired_di" bpmnElement="F_Attempt_Paired">
+        <di:waypoint x="1800" y="195.0"/>
+        <di:waypoint x="1860" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Paired_POk_di" bpmnElement="F_Paired_POk">
+        <di:waypoint x="1910" y="195.0"/>
+        <di:waypoint x="2030" y="195.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1910.0" y="163.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Paired_Triage_di" bpmnElement="F_Paired_Triage">
+        <di:waypoint x="1885.0" y="220"/>
+        <di:waypoint x="1885" y="550"/>
+        <di:waypoint x="1650" y="550.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1825.0" y="353.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Triage_Recover_di" bpmnElement="F_Triage_Recover">
+        <di:waypoint x="1500" y="550.0"/>
+        <di:waypoint x="1350" y="550.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Recover_Action_di" bpmnElement="F_Recover_Action">
+        <di:waypoint x="1300" y="550.0"/>
+        <di:waypoint x="1200" y="550.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1190.0" y="518.0" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Action_Increment_di" bpmnElement="F_Action_Increment">
+        <di:waypoint x="1050" y="550.0"/>
+        <di:waypoint x="980" y="550.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Increment_MergePrep_di" bpmnElement="F_Increment_MergePrep">
+        <di:waypoint x="905.0" y="510"/>
+        <di:waypoint x="905" y="430"/>
+        <di:waypoint x="955" y="430"/>
+        <di:waypoint x="955.0" y="220"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Recover_PFailed_di" bpmnElement="F_Recover_PFailed">
+        <di:waypoint x="1325.0" y="575"/>
+        <di:waypoint x="1325" y="690"/>
+        <di:waypoint x="1375" y="690"/>
+        <di:waypoint x="1375.0" y="750"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1265.0" y="600.5" width="120" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_PFailed_PEndFailed_di" bpmnElement="F_PFailed_PEndFailed">
+        <di:waypoint x="1450" y="790.0"/>
+        <di:waypoint x="1540" y="790.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+  <bpmndi:BPMNDiagram id="Diagram_Service" name="3 Servis s lhůtami a zastupitelností">
+    <bpmndi:BPMNPlane id="Plane_Service" bpmnElement="Collab_Service">
+      <bpmndi:BPMNShape id="Pool_Service_di" bpmnElement="Pool_Service" isHorizontal="true">
+        <dc:Bounds x="20" y="20" width="2160" height="1030"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_External_di" bpmnElement="Pool_External" isHorizontal="true">
+        <dc:Bounds x="20" y="1160" width="2160" height="90"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_Note_di" bpmnElement="Service_Note">
+        <dc:Bounds x="70" y="935" width="700" height="65"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SStart_di" bpmnElement="SStart">
+        <dc:Bounds x="90" y="180" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="38.0" y="224" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Prefill_di" bpmnElement="Prefill">
+        <dc:Bounds x="170" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Review_di" bpmnElement="Review">
+        <dc:Bounds x="390" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Send_di" bpmnElement="Send">
+        <dc:Bounds x="610" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Wait_di" bpmnElement="Wait">
+        <dc:Bounds x="990" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Advice_di" bpmnElement="Advice">
+        <dc:Bounds x="1640" y="155" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SEnd_di" bpmnElement="SEnd">
+        <dc:Bounds x="1900" y="177" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1848.0" y="221" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Remind_di" bpmnElement="Remind">
+        <dc:Bounds x="790" y="430" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="RDone_di" bpmnElement="RDone">
+        <dc:Bounds x="1010" y="452" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="958.0" y="496" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Escalate_di" bpmnElement="Escalate">
+        <dc:Bounds x="1190" y="610" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EDone_di" bpmnElement="EDone">
+        <dc:Bounds x="1420" y="632" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1368.0" y="676" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Timeout_di" bpmnElement="Timeout">
+        <dc:Bounds x="1640" y="790" width="150" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TDone_di" bpmnElement="TDone">
+        <dc:Bounds x="1900" y="812" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1848.0" y="856" width="140" height="42"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T8_di" bpmnElement="T8">
+        <dc:Bounds x="995" y="217" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="930" y="260" width="60" height="22"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T24_di" bpmnElement="T24">
+        <dc:Bounds x="1045" y="217" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1075" y="270" width="35" height="22"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T48_di" bpmnElement="T48">
+        <dc:Bounds x="1095" y="217" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1125" y="260" width="60" height="22"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F_SStart_Prefill_di" bpmnElement="F_SStart_Prefill">
+        <di:waypoint x="126" y="198.0"/>
+        <di:waypoint x="148.0" y="198.0"/>
+        <di:waypoint x="148.0" y="195.0"/>
+        <di:waypoint x="170" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Prefill_Review_di" bpmnElement="F_Prefill_Review">
+        <di:waypoint x="320" y="195.0"/>
+        <di:waypoint x="390" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Review_Send_di" bpmnElement="F_Review_Send">
+        <di:waypoint x="540" y="195.0"/>
+        <di:waypoint x="610" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Send_Wait_di" bpmnElement="F_Send_Wait">
+        <di:waypoint x="760" y="195.0"/>
+        <di:waypoint x="990" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Wait_Advice_di" bpmnElement="F_Wait_Advice">
+        <di:waypoint x="1140" y="195.0"/>
+        <di:waypoint x="1640" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Advice_SEnd_di" bpmnElement="F_Advice_SEnd">
+        <di:waypoint x="1790" y="195.0"/>
+        <di:waypoint x="1900" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_T8_Remind_di" bpmnElement="F_T8_Remind">
+        <di:waypoint x="1013.0" y="253"/>
+        <di:waypoint x="1013" y="350"/>
+        <di:waypoint x="865" y="350"/>
+        <di:waypoint x="865.0" y="430"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_T24_Escalate_di" bpmnElement="F_T24_Escalate">
+        <di:waypoint x="1063.0" y="253"/>
+        <di:waypoint x="1063" y="530"/>
+        <di:waypoint x="1265" y="530"/>
+        <di:waypoint x="1265.0" y="610"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_T48_Timeout_di" bpmnElement="F_T48_Timeout">
+        <di:waypoint x="1113.0" y="253"/>
+        <di:waypoint x="1113" y="730"/>
+        <di:waypoint x="1715" y="730"/>
+        <di:waypoint x="1715.0" y="790"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Remind_RDone_di" bpmnElement="F_Remind_RDone">
+        <di:waypoint x="940" y="470.0"/>
+        <di:waypoint x="1010" y="470.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Escalate_EDone_di" bpmnElement="F_Escalate_EDone">
+        <di:waypoint x="1340" y="650.0"/>
+        <di:waypoint x="1420" y="650.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_Timeout_TDone_di" bpmnElement="F_Timeout_TDone">
+        <di:waypoint x="1790" y="830.0"/>
+        <di:waypoint x="1900" y="830.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MRequest_di" bpmnElement="MRequest">
+        <di:waypoint x="685" y="235"/>
+        <di:waypoint x="685" y="1160"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="693" y="1085" width="140" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MReply_di" bpmnElement="MReply">
+        <di:waypoint x="2050" y="1160"/>
+        <di:waypoint x="2050" y="100"/>
+        <di:waypoint x="1065" y="100"/>
+        <di:waypoint x="1065" y="155"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1900" y="1085" width="140" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MReminder_di" bpmnElement="MReminder">
+        <di:waypoint x="865" y="510"/>
+        <di:waypoint x="865" y="1160"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="873" y="1085" width="140" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MEscalation_di" bpmnElement="MEscalation">
+        <di:waypoint x="1265" y="690"/>
+        <di:waypoint x="1265" y="1160"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1273" y="1085" width="140" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -1,0 +1,44 @@
+test_HTTP_auth_and_isolation (test_http.HTTPTests.test_HTTP_auth_and_isolation) ... ok
+test_HTTP_real_happy_path_and_export (test_http.HTTPTests.test_HTTP_real_happy_path_and_export) ... ok
+test_HTTP_reject_foreign_origin_and_unauthenticated_callback (test_http.HTTPTests.test_HTTP_reject_foreign_origin_and_unauthenticated_callback) ... ok
+test_HTTP_static_app_and_logout (test_http.HTTPTests.test_HTTP_static_app_and_logout) ... ok
+test_AT01_create_idempotent (test_process.ProcessTests.test_AT01_create_idempotent) ... ok
+test_AT02_manual_identity_and_required_fields (test_process.ProcessTests.test_AT02_manual_identity_and_required_fields) ... ok
+test_AT03_unsupported_no_pair_no_ticket (test_process.ProcessTests.test_AT03_unsupported_no_pair_no_ticket) ... ok
+test_AT04_network_before_user_join (test_process.ProcessTests.test_AT04_network_before_user_join) ... ok
+test_AT04_user_before_network_and_timeout (test_process.ProcessTests.test_AT04_user_before_network_and_timeout) ... ok
+test_AT05_pair_timeout (test_process.ProcessTests.test_AT05_pair_timeout) ... ok
+test_AT06_network_recovery (test_process.ProcessTests.test_AT06_network_recovery) ... ok
+test_AT06_unknown_goes_to_service (test_process.ProcessTests.test_AT06_unknown_goes_to_service) ... ok
+test_AT07_limits_and_duplicate_remedy (test_process.ProcessTests.test_AT07_limits_and_duplicate_remedy) ... ok
+test_AT08_validation_and_save_transport (test_process.ProcessTests.test_AT08_validation_and_save_transport) ... ok
+test_AT09_no_third_test (test_process.ProcessTests.test_AT09_no_third_test) ... ok
+test_AT09_one_correction (test_process.ProcessTests.test_AT09_one_correction) ... ok
+test_AT09_unknown_test_failure (test_process.ProcessTests.test_AT09_unknown_test_failure) ... ok
+test_AT10_happy_path_requires_confirmation (test_process.ProcessTests.test_AT10_happy_path_requires_confirmation) ... ok
+test_AT10_sensor (test_process.ProcessTests.test_AT10_sensor) ... ok
+test_AT11_prefilled_diagnostics (test_process.ProcessTests.test_AT11_prefilled_diagnostics) ... ok
+test_AT12_lost_ack_deduplicates_ticket (test_process.ProcessTests.test_AT12_lost_ack_deduplicates_ticket) ... ok
+test_AT12_send_fail_waits_for_acceptance (test_process.ProcessTests.test_AT12_send_fail_waits_for_acceptance) ... ok
+test_AT13_valid_duplicate_incomplete (test_process.ProcessTests.test_AT13_valid_duplicate_incomplete) ... ok
+test_AT14_reply_cancels_timers (test_process.ProcessTests.test_AT14_reply_cancels_timers) ... ok
+test_AT14_timers_sequential (test_process.ProcessTests.test_AT14_timers_sequential) ... ok
+test_AT15_failure_close_and_cleanup_retry (test_process.ProcessTests.test_AT15_failure_close_and_cleanup_retry) ... ok
+test_AT16_cancel_pairing_invalidates_operation (test_process.ProcessTests.test_AT16_cancel_pairing_invalidates_operation) ... ok
+test_AT16_late_reply_after_cancel (test_process.ProcessTests.test_AT16_late_reply_after_cancel) ... ok
+test_AT17_read_is_side_effect_free (test_process.ProcessTests.test_AT17_read_is_side_effect_free) ... ok
+test_NT01_isolation_and_service_identity (test_process.ProcessTests.test_NT01_isolation_and_service_identity) ... ok
+test_NT02_no_labelled_secret_in_ticket (test_process.ProcessTests.test_NT02_no_labelled_secret_in_ticket) ... ok
+test_NT04_cancel_success_race (test_process.ProcessTests.test_NT04_cancel_success_race) ... ok
+test_NT04_stale_version_and_changed_payload (test_process.ProcessTests.test_NT04_stale_version_and_changed_payload) ... ok
+test_NT04_twenty_concurrent_retries (test_process.ProcessTests.test_NT04_twenty_concurrent_retries) ... ok
+test_NT05_failed_transaction_rolls_back (test_process.ProcessTests.test_NT05_failed_transaction_rolls_back) ... ok
+test_NT05_restart_preserves_case (test_process.ProcessTests.test_NT05_restart_preserves_case) ... ok
+test_NT06_catchup_24h (test_process.ProcessTests.test_NT06_catchup_24h) ... ok
+test_NT06_catchup_48h_late_reply (test_process.ProcessTests.test_NT06_catchup_48h_late_reply) ... ok
+test_NT08_repeat_scenario_determinism (test_process.ProcessTests.test_NT08_repeat_scenario_determinism) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 0.762s
+
+OK
